@@ -63,7 +63,6 @@ from dxchange.dtype import empty_shared_array
 import warnings
 import functools
 import tifffile
-import scipy.misc as sm
 import pandas as pd
 from itertools import cycle
 from io import StringIO
@@ -97,7 +96,7 @@ def _check_import(modname):
     try:
         return __import__(modname)
     except ImportError:
-        logger.warn(modname + ' module not found')
+        logger.warning(modname + ' module not found')
         return None
 
 
@@ -107,6 +106,7 @@ netCDF4 = _check_import('netCDF4')
 EdfFile = _check_import('EdfFile')
 astropy = _check_import('astropy')
 olefile = _check_import('olefile')
+imageio = _check_import('imageio')
 
 
 # FIXME: raise exception would make more sense, also not sure an extension check
@@ -1237,7 +1237,17 @@ def read_file_list(file_list):
         readfunc = tifffile.imread
         im = readfunc(f)
     except ValueError:
-        readfunc = functools.partial(sm.imread, flatten=True)
+        if imageio is None:
+            raise ImportError(
+                "Reading non-TIFF images in read_file_list requires "
+                "'imageio'. Install it with: pip install imageio"
+            )
+
+        def readfunc(fn):
+            data = imageio.v3.imread(fn)
+            if data.ndim == 3:
+                data = data[..., :3].mean(axis=-1)
+            return data
         im = readfunc(f)
 
     if len(im.shape) != 2:
