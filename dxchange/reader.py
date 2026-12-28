@@ -539,6 +539,9 @@ def read_ole_metadata(ole):
         'y-shifts': _read_ole_arr(
             ole, 'alignment/y-shifts', "<{0}f".format(number_of_images))
     }
+    for key in ("thetas", "x_positions", "y_positions", "z_positions"):
+        if metadata[key] is not None:
+            metadata[key] = metadata[key].tolist()
     # special case to remove trailing null characters
     reference_filename = _read_ole_value(ole, 'ImageInfo/referencefile', '<260s')
     if reference_filename is not None:
