@@ -148,7 +148,10 @@ def _rotate_image(arr, angle):
 def _check_read(fname):
     if not isinstance(fname, (str, os.PathLike)):
         raise TypeError('File name must be a string or os.PathLike, got %s' % type(fname).__name__)
-    return os.path.abspath(os.fspath(fname))
+    fname = os.path.abspath(os.fspath(fname))
+    if not os.path.exists(fname):
+        raise FileNotFoundError(fname)
+    return fname
 
 
 def read_tiff(fname, slc=None, angle=None, mblur=None):
@@ -173,12 +176,8 @@ def read_tiff(fname, slc=None, angle=None, mblur=None):
         Output 2D image.
     """
     fname = _check_read(fname)
-    try:
-        _arr = tifffile.imread(fname, out='memmap')
-    except IOError:
-        logger.error('No such file or directory: %s', fname)
-        return False
-        
+    _arr = tifffile.imread(fname, out='memmap')
+
     if (mblur is not None):
         _arr = median_filter(_arr, mblur)
         # bilateral Filter takes only u8/f32
@@ -249,11 +248,7 @@ def read_xrm(fname, slice_range=None):
         Output 2D image.
     """
     fname = _check_read(fname)
-    try:
-        ole = olefile.OleFileIO(fname)
-    except IOError:
-        print('No such file or directory: %s', fname)
-        return False
+    ole = olefile.OleFileIO(fname)
 
     metadata = read_ole_metadata(ole)
 
@@ -463,11 +458,7 @@ def read_txrm(file_name, slice_range=None):
         Dictionary of metadata.
     """
     file_name = _check_read(file_name)
-    try:
-        ole = olefile.OleFileIO(file_name)
-    except IOError:
-        print('No such file or directory: %s', file_name)
-        return False
+    ole = olefile.OleFileIO(file_name)
 
     metadata = read_ole_metadata(ole)
 
