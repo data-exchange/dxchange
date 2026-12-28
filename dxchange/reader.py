@@ -146,9 +146,9 @@ def _rotate_image(arr, angle):
 
 
 def _check_read(fname):
-    if not isinstance(fname, str):
-        raise TypeError('File name must be a string, got %s' % type(fname).__name__)
-    return os.path.abspath(fname)
+    if not isinstance(fname, (str, os.PathLike)):
+        raise TypeError('File name must be a string or os.PathLike, got %s' % type(fname).__name__)
+    return os.path.abspath(os.fspath(fname))
 
 
 def read_tiff(fname, slc=None, angle=None, mblur=None):
