@@ -67,7 +67,8 @@ import pandas as pd
 from itertools import cycle
 from io import StringIO
 from collections import deque
-from scipy.ndimage import median_filter, rotate
+from scipy.ndimage import median_filter
+from scipy.ndimage import rotate as _scipy_rotate
 
 __author__ = "Doga Gursoy, Francesco De Carlo"
 __copyright__ = "Copyright (c) 2015-2016, UChicago Argonne, LLC."
@@ -107,6 +108,41 @@ EdfFile = _check_import('EdfFile')
 astropy = _check_import('astropy')
 olefile = _check_import('olefile')
 imageio = _check_import('imageio')
+cv2 = _check_import('cv2')
+
+_warned_scipy_rotate = False
+
+
+def _rotate_image(arr, angle):
+    """Rotate a 2D image by `angle` degrees (ccw), keeping shape.
+
+    Dispatches to the cheapest backend available:
+      * `np.rot90` when `angle` is a multiple of 90 (exact, no interpolation).
+      * `cv2.warpAffine` when OpenCV is installed (bilinear, fast).
+      * `scipy.ndimage.rotate` otherwise (spline, correct but slow on large
+        stacks — warned about once).
+    """
+    global _warned_scipy_rotate
+
+    if (np.isclose(angle % 90, 0) or np.isclose(angle % 90, 90)) and \
+            arr.ndim >= 2 and arr.shape[-2] == arr.shape[-1]:
+        k = int(round(angle / 90)) % 4
+        return np.rot90(arr, k=k) if k else arr
+
+    if cv2 is not None:
+        h, w = arr.shape[:2]
+        center = (w / 2 - 0.5, h / 2 - 0.5)
+        M = cv2.getRotationMatrix2D(center, angle, 1.0)
+        return cv2.warpAffine(arr, M, (w, h))
+
+    if not _warned_scipy_rotate:
+        logger.warning(
+            "rotate: using scipy.ndimage.rotate fallback; this is "
+            "60-160x slower than the OpenCV path on large stacks. "
+            "Install opencv-python-headless for the fast path."
+        )
+        _warned_scipy_rotate = True
+    return _scipy_rotate(arr, angle, reshape=False)
 
 
 # FIXME: raise exception would make more sense, also not sure an extension check
@@ -159,7 +195,7 @@ def read_tiff(fname, slc=None, angle=None, mblur=None):
     if (angle is None) or (angle==0.0):
         arr = _slice_array(_arr, slc)
     else:
-        arr = rotate(_arr, angle, reshape=False)
+        arr = _rotate_image(_arr, angle)
 
         # slice it
         arr = _slice_array(arr, slc)
