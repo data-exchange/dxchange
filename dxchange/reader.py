@@ -145,17 +145,9 @@ def _rotate_image(arr, angle):
     return _scipy_rotate(arr, angle, reshape=False)
 
 
-# FIXME: raise exception would make more sense, also not sure an extension check
-# is very useful, unless we are automatically mapping an extension to a
-# function.
 def _check_read(fname):
-    known_extensions = ['.edf', '.tiff', '.tif', '.h5', '.hdf', '.npy', '.nc', '.xrm',
-                        '.txrm', '.txm', '.xmt', '.nxs']
     if not isinstance(fname, str):
-        logger.error('File name must be a string')
-    else:
-        if writer.get_extension(fname) not in known_extensions:
-            logger.error('Unknown file extension')
+        raise TypeError('File name must be a string, got %s' % type(fname).__name__)
     return os.path.abspath(fname)
 
 
