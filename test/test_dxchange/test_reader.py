@@ -52,7 +52,7 @@ from __future__ import (absolute_import, division, print_function,
 import unittest
 from dxchange import reader
 import numpy as np
-from numpy.testing.utils import assert_equal
+from numpy.testing import assert_equal
 import os
 
 TEST_DIR = os.path.dirname(os.path.dirname(__file__))
@@ -63,23 +63,23 @@ class read_files_test_case(unittest.TestCase):
         print(TEST_DIR)
         image_data, metadata = reader.read_xrm(
             os.path.join(TEST_DIR, "test_data/test_chip00.xrm"), [1, 2])
-        np.testing.utils.assert_(image_data is not False)
-        np.testing.utils.assert_(metadata is not False)
+        np.testing.assert_(image_data is not False)
+        np.testing.assert_(metadata is not False)
 
     def test_read_txrm_reads_a_txrm_file(self):
         image_data, metadata = reader.read_txrm(
             os.path.join(
                 TEST_DIR, "test_data/txrm_test_chip_tomo.txrm"))
-        np.testing.utils.assert_(image_data is not False)
-        np.testing.utils.assert_(metadata is not False)
+        np.testing.assert_(image_data is not False)
+        np.testing.assert_(metadata is not False)
 
     def test_read_txrm_gets_metadata(self):
         image_data, metadata = reader.read_txrm(
             os.path.join(
                 TEST_DIR, "test_data/txrm_test_chip_tomo.txrm"))
-        np.testing.utils.assert_(metadata["thetas"] is not False)
-        np.testing.utils.assert_(metadata["x_positions"] is not False)
-        np.testing.utils.assert_(metadata["y_positions"] is not False)
+        np.testing.assert_(metadata["thetas"] is not False)
+        np.testing.assert_(metadata["x_positions"] is not False)
+        np.testing.assert_(metadata["y_positions"] is not False)
 
     def test_read_txrm_uses_slice_data(self):
         image_data, metadata = reader.read_txrm(
@@ -96,12 +96,12 @@ class read_files_test_case(unittest.TestCase):
     def test_read_xrm_stack_reads_multiple_xrms(self):
         image_data, metadata = reader.read_xrm_stack(
             os.path.join(TEST_DIR, "test_data/test_chip00.xrm"), [0, 1])
-        np.testing.utils.assert_(image_data is not False)
-        np.testing.utils.assert_(metadata is not False)
+        np.testing.assert_(image_data is not False)
+        np.testing.assert_(metadata is not False)
 
     # def test_read_hdf5():
     #     file_data = reader.read_hdf5("test/test_data/reader.h5", [1,2])
-    #     np.testing.utils.assert_(file_data is not False)
+    #     np.testing.assert_(file_data is not False)
 
     def test_read_xrm_gets_theta(self):
         array_data, metadata = reader.read_xrm(
@@ -280,7 +280,7 @@ class read_files_test_case(unittest.TestCase):
     def test_slice_array_slices_when_given_a_slice_range(self):
         test_array = reader._slice_array(
             np.array([[1, 2, 3], [1, 2, 3]]), [1, 2])
-        np.testing.utils.assert_equal(test_array, np.array([[1, 2]]))
+        np.testing.assert_equal(test_array, np.array([[1, 2]]))
 
 
 class shape_after_slice_test_case(unittest.TestCase):
@@ -328,15 +328,15 @@ class read_tiff_files_test_case(unittest.TestCase):
         array_data = reader.read_tiff(os.path.join(TEST_DIR, "test_data/test_0001.tiff"))
 
         self.assertEqual(array_data.shape, (9, 8))
-        np.testing.utils.assert_equal(array_data[0], [0, 1, 2, 3, 4, 5, 6, 7])
-        np.testing.utils.assert_equal(array_data[:,0], [0, 8, 16, 24, 32, 40, 48, 56, 64])
+        np.testing.assert_equal(array_data[0], [0, 1, 2, 3, 4, 5, 6, 7])
+        np.testing.assert_equal(array_data[:,0], [0, 8, 16, 24, 32, 40, 48, 56, 64])
 
     def test_read_tiff_slice(self):
         array_data = reader.read_tiff(os.path.join(TEST_DIR, "test_data/test_0001.tiff"),
                                       slc=((0, 5, 1),(6, 0, -1)))
         self.assertEqual(array_data.shape, (5, 6))
-        np.testing.utils.assert_equal(array_data[0], [6, 5, 4, 3, 2, 1])
-        np.testing.utils.assert_equal(array_data[:, 0], [6, 14, 22, 30, 38])
+        np.testing.assert_equal(array_data[0], [6, 5, 4, 3, 2, 1])
+        np.testing.assert_equal(array_data[:, 0], [6, 14, 22, 30, 38])
 
     def test_read_tiff_rotate_90(self):
         # Note angle only works with float 32 data
@@ -344,11 +344,11 @@ class read_tiff_files_test_case(unittest.TestCase):
                                       angle=90)
 
         self.assertEqual(array_data.shape, (9, 8))
-        np.testing.utils.assert_equal(array_data[0], [0, 0, 0, 0, 0, 0, 0, 0])
-        np.testing.utils.assert_allclose(array_data[1],
+        np.testing.assert_equal(array_data[0], [0, 0, 0, 0, 0, 0, 0, 0])
+        np.testing.assert_allclose(array_data[1],
                                          [9.390409, 18.998657, 26.565668, 34.689377, 42.62752, 50.751236, 58.318245, 67.92649],
                                          rtol=1e-6)
-        np.testing.utils.assert_allclose(array_data[:, 0],
+        np.testing.assert_allclose(array_data[:, 0],
                                          [0., 9.390409, 8.189705, 7.242522, 6.231959, 5.221395, 4.274212, 3.073508, 0.],
                                          rtol=1e-6)
 
@@ -358,9 +358,9 @@ class read_tiff_files_test_case(unittest.TestCase):
                                       angle=45)
 
         self.assertEqual(array_data.shape, (9, 8))
-        np.testing.utils.assert_allclose(array_data[0], [0., 0., 5.406065, 12.034752, 19.378887, 0., 0., 0.],
+        np.testing.assert_allclose(array_data[0], [0., 0., 5.406065, 12.034752, 19.378887, 0., 0., 0.],
                                          rtol=1e-6)
-        np.testing.utils.assert_allclose(array_data[:, 0],
+        np.testing.assert_allclose(array_data[:, 0],
                                       [0.,  0., 2.590548, 7.822704, 13.562099, 17.923655, 0.,  0., 0.],
                                          rtol=1e-6)
 
@@ -370,15 +370,15 @@ class read_tiff_files_test_case(unittest.TestCase):
                                       mblur=1)
 
         self.assertEqual(array_data.shape, (10, 10))
-        np.testing.utils.assert_equal(array_data[0], [0, 1, 2, 3, 4, 5, 6, 7, 8, 9])
-        np.testing.utils.assert_equal(array_data[2, 3], 25)
-        np.testing.utils.assert_equal(array_data[5:7, 6:8], [[26, 26], [26, 26]])
+        np.testing.assert_equal(array_data[0], [0, 1, 2, 3, 4, 5, 6, 7, 8, 9])
+        np.testing.assert_equal(array_data[2, 3], 25)
+        np.testing.assert_equal(array_data[5:7, 6:8], [[26, 26], [26, 26]])
 
     def test_read_tiff_mblur3(self):
         array_data = reader.read_tiff(os.path.join(TEST_DIR, "test_data/test_spots_0001.tiff"),
                                       mblur=3)
 
         self.assertEqual(array_data.shape, (10, 10))
-        np.testing.utils.assert_equal(array_data[0], [0, 1, 2, 3, 4, 5, 6, 7, 8, 9])
-        np.testing.utils.assert_equal(array_data[2, 3], 3)
-        np.testing.utils.assert_equal(array_data[5:7, 6:8], [[7, 8], [7, 8]])
+        np.testing.assert_equal(array_data[0], [0, 1, 2, 3, 4, 5, 6, 7, 8, 9])
+        np.testing.assert_equal(array_data[2, 3], 3)
+        np.testing.assert_equal(array_data[5:7, 6:8], [[7, 8], [7, 8]])
