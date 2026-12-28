@@ -336,11 +336,28 @@ class read_tiff_files_test_case(unittest.TestCase):
         np.testing.assert_equal(array_data[0], [6, 5, 4, 3, 2, 1])
         np.testing.assert_equal(array_data[:, 0], [6, 14, 22, 30, 38])
 
-    def test_read_tiff_rotate_90(self):
-        # Note angle only works with float 32 data
+    def test_read_tiff_rotate_90_shape(self):
+        # 90 deg on a non-square input preserves shape via the cv2/scipy
+        # backend (np.rot90 fastpath is gated on square inputs).
         array_data = reader.read_tiff(os.path.join(TEST_DIR, "test_data/test_f32_0001.tiff"),
                                       angle=90)
+        self.assertEqual(array_data.shape, (9, 8))
 
+    def test_read_tiff_rotate_180_is_flip(self):
+        # 180 deg must equal np.flip on both axes regardless of backend
+        # (both square -> rot90 fastpath, and non-square -> cv2/scipy).
+        original = reader.read_tiff(os.path.join(TEST_DIR, "test_data/test_f32_0001.tiff"))
+        rotated = reader.read_tiff(os.path.join(TEST_DIR, "test_data/test_f32_0001.tiff"),
+                                   angle=180)
+        self.assertEqual(rotated.shape, original.shape)
+        np.testing.assert_allclose(rotated, np.flip(original), atol=1e-4)
+
+    @unittest.skipUnless(reader.cv2 is None, "scipy-specific interpolation values")
+    def test_read_tiff_rotate_90_scipy_values(self):
+        # Regression test pinning scipy.ndimage.rotate's interpolation output
+        # when OpenCV is not installed.
+        array_data = reader.read_tiff(os.path.join(TEST_DIR, "test_data/test_f32_0001.tiff"),
+                                      angle=90)
         self.assertEqual(array_data.shape, (9, 8))
         np.testing.assert_equal(array_data[0], [0, 0, 0, 0, 0, 0, 0, 0])
         np.testing.assert_allclose(array_data[1],
@@ -350,11 +367,10 @@ class read_tiff_files_test_case(unittest.TestCase):
                                          [0., 9.390409, 8.189705, 7.242522, 6.231959, 5.221395, 4.274212, 3.073508, 0.],
                                          rtol=1e-6)
 
-    def test_read_tiff_rotate_45(self):
-        # Note angle only works with float 32 data
+    @unittest.skipUnless(reader.cv2 is None, "scipy-specific interpolation values")
+    def test_read_tiff_rotate_45_scipy_values(self):
         array_data = reader.read_tiff(os.path.join(TEST_DIR, "test_data/test_f32_0001.tiff"),
                                       angle=45)
-
         self.assertEqual(array_data.shape, (9, 8))
         np.testing.assert_allclose(array_data[0], [0., 0., 5.406065, 12.034752, 19.378887, 0., 0., 0.],
                                          rtol=1e-6)
