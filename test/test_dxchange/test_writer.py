@@ -49,7 +49,7 @@ from __future__ import (absolute_import, division, print_function,
                         unicode_literals)
 
 import unittest
-from numpy.testing.utils import assert_equal
+from numpy.testing import assert_equal
 import dxchange.writer as writer
 
 

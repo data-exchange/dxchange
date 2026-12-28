@@ -52,7 +52,7 @@ from __future__ import (absolute_import, division, print_function,
 import unittest
 from dxchange import reader
 import numpy as np
-from numpy.testing.utils import assert_equal
+from numpy.testing import assert_equal
 import os
 
 TEST_DIR = os.path.dirname(os.path.dirname(__file__))
