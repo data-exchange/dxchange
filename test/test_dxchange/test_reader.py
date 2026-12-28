@@ -396,3 +396,33 @@ class read_tiff_files_test_case(unittest.TestCase):
         np.testing.assert_equal(array_data[0], [0, 1, 2, 3, 4, 5, 6, 7, 8, 9])
         np.testing.assert_equal(array_data[2, 3], 3)
         np.testing.assert_equal(array_data[5:7, 6:8], [[7, 8], [7, 8]])
+
+
+class check_read_error_handling_test_case(unittest.TestCase):
+    def test_check_read_rejects_non_string(self):
+        with self.assertRaises(TypeError):
+            reader._check_read(42)
+
+    def test_read_tiff_raises_FileNotFoundError_on_missing_file(self):
+        missing = os.path.join(TEST_DIR, "test_data/does_not_exist.tiff")
+        with self.assertRaises(FileNotFoundError) as cm:
+            reader.read_tiff(missing)
+        # errno and filename should be populated (not None), so callers
+        # following the standard pattern `except FileNotFoundError as e:
+        # handle(e.filename)` can recover the path.
+        self.assertIsNotNone(cm.exception.errno)
+        self.assertIsNotNone(cm.exception.filename)
+
+    def test_read_tiff_surfaces_real_error_on_corrupt_file(self):
+        import tempfile
+        tmp = tempfile.NamedTemporaryFile(suffix='.tiff', delete=False)
+        try:
+            tmp.write(b'not a real tiff')
+            tmp.close()
+            # Any exception other than FileNotFoundError is fine - the
+            # point is that we don't mislabel this as "No such file".
+            with self.assertRaises(Exception) as cm:
+                reader.read_tiff(tmp.name)
+            self.assertNotIsInstance(cm.exception, FileNotFoundError)
+        finally:
+            os.unlink(tmp.name)
