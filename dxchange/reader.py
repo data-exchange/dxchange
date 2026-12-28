@@ -281,6 +281,8 @@ def read_xrm_stack(fname, ind, slc=None):
     number_of_images = len(ind)
     arr, metadata = _init_ole_arr_from_stack(
         list_fname[0], number_of_images, slc)
+    for key in ("thetas", "x_positions", "y_positions", "z_positions"):
+        metadata[key] = list(metadata[key])
     del metadata["thetas"][0]
     del metadata["x_positions"][0]
     del metadata["y_positions"][0]
