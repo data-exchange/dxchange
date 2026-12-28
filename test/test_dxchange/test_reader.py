@@ -106,7 +106,7 @@ class read_files_test_case(unittest.TestCase):
     def test_read_xrm_gets_theta(self):
         array_data, metadata = reader.read_xrm(
             os.path.join(TEST_DIR, "test_data/test_chip00.xrm"))
-        self.assertEqual(metadata["thetas"], [-0.06000000238418579])
+        np.testing.assert_allclose(metadata["thetas"], np.deg2rad([-0.06]))
 
     def test_read_xrm_gets_x_position(self):
         array_data, metadata = reader.read_xrm(
@@ -152,12 +152,9 @@ class read_files_test_case(unittest.TestCase):
     def test_read_xrm_stack_gets_theta_set(self):
         image_data, metadata = reader.read_xrm_stack(
             os.path.join(TEST_DIR, "test_data/test_chip00.xrm"), [0, 1])
-        self.assertEqual(
+        np.testing.assert_allclose(
             metadata["thetas"],
-            [
-                -0.06000000238418579,
-                -0.06000000238418579,
-            ]
+            np.deg2rad([-0.06, -0.06]),
         )
 
     def test_read_xrm_stack_gets_x_position_set(self):
@@ -186,17 +183,18 @@ class read_files_test_case(unittest.TestCase):
         array_data, metadata = reader.read_txrm(
             os.path.join(
                 TEST_DIR, "test_data/txrm_test_chip_tomo.txrm"))
-        self.assertEqual(
+        np.testing.assert_allclose(
             metadata["thetas"],
-            [
+            np.deg2rad([
                 -45.018001556396484,
                 -30.01412582397461,
                 -15.01412582397461,
                 -0.014125000685453415,
                 14.985876083374023,
                 29.985876083374023,
-                44.985877990722656
-            ]
+                44.985877990722656,
+            ]),
+            rtol=1e-6,
         )
 
     def test_read_txrm_gets_x_position_set(self):
