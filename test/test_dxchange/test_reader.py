@@ -54,6 +54,8 @@ from dxchange import reader
 import numpy as np
 from numpy.testing import assert_equal
 import os
+import tempfile
+import h5py
 
 TEST_DIR = os.path.dirname(os.path.dirname(__file__))
 
@@ -426,3 +428,174 @@ class check_read_error_handling_test_case(unittest.TestCase):
             self.assertNotIsInstance(cm.exception, FileNotFoundError)
         finally:
             os.unlink(tmp.name)
+
+
+class hdf_metadata_synthetic_test_case(unittest.TestCase):
+    """Exercise read_hdf_meta / create_standard_meta against a minimal
+    hand-built HDF5 file. Each test targets one specific code path in
+    Hdf5MetadataReader so a future refactor that breaks that branch
+    fails with a named test rather than a cryptic assertion."""
+
+    def setUp(self):
+        self.tmpfile = tempfile.NamedTemporaryFile(suffix='.h5', delete=False)
+        self.tmpfile.close()
+        with h5py.File(self.tmpfile.name, 'w') as f:
+            # Scalar float with units — the common dx-schema shape
+            ds = f.create_dataset('/measurement/instrument/monochromator/energy',
+                                  data=np.array([30.0], dtype=np.float64))
+            ds.attrs['units'] = np.bytes_('keV')
+
+            # Non-ASCII units (μm = U+03BC) — tests UTF-8 decode path
+            ds = f.create_dataset('/measurement/instrument/detection_system/objective/resolution',
+                                  data=np.array([1.5], dtype=np.float64))
+            ds.attrs['units'] = np.bytes_('\u03bcm'.encode('utf-8'))
+
+            # Scalar int, no units
+            f.create_dataset('/measurement/sample_motor_stack/setup/x',
+                             data=np.array([0], dtype=np.int32))
+
+            # Sample-detector distance — the fourth dx-standard field.
+            # NB: create_standard_meta wraps all 4 lookups in one try/except,
+            # so if any single path is missing, NONE of the fields are
+            # populated. Keeping all four here so the standard-meta test
+            # actually exercises each field.
+            ds = f.create_dataset('/measurement/instrument/detector_motor_stack/setup/z',
+                                  data=np.array([180.0], dtype=np.float64))
+            ds.attrs['units'] = np.bytes_('mm')
+
+            # Variable-length string (h5py.string_dtype), the shape the real
+            # dx acquisition system writes. Reads back as bare bytes → goes
+            # through the AttributeError branch which decodes to utf-8 str.
+            vlen_str = h5py.string_dtype(encoding='utf-8')
+            f.create_dataset('/measurement/sample/experimenter/name',
+                             data='Anonymous', dtype=vlen_str)
+
+            # NaN sensor reading — several appear in real APS 2-BM files
+            f.create_dataset('/measurement/sample/environment/eurotherm1/thermocouple',
+                             data=np.array([float('nan')], dtype=np.float32))
+
+            # Nested path under /process/, same vlen-string shape
+            f.create_dataset('/process/acquisition/end_date',
+                             data='2026-11-03T12:29:53-0600', dtype=vlen_str)
+
+            # Dataset under excluded /exchange/ — must NOT appear in output
+            f.create_dataset('/exchange/data',
+                             data=np.zeros((2, 2), dtype=np.uint16))
+
+            # Dataset under excluded /defaults/ — must NOT appear in output
+            f.create_dataset('/defaults/anything', data=np.array([1]))
+
+    def tearDown(self):
+        # guard: if setUp raised before self.tmpfile was bound, don't mask
+        # the original traceback with a secondary AttributeError here.
+        tmp = getattr(self, 'tmpfile', None)
+        if tmp is not None and os.path.exists(tmp.name):
+            os.unlink(tmp.name)
+
+    def test_read_hdf_meta_returns_dict_of_value_units_pairs(self):
+        meta = reader.read_hdf_meta(self.tmpfile.name)
+        value, units = meta['/measurement/instrument/monochromator/energy']
+        self.assertEqual(float(value), 30.0)
+        self.assertEqual(units, 'keV')
+
+    def test_read_hdf_meta_handles_nonascii_units(self):
+        meta = reader.read_hdf_meta(self.tmpfile.name)
+        _value, units = meta['/measurement/instrument/detection_system/objective/resolution']
+        self.assertEqual(units, '\u03bcm')
+
+    def test_read_hdf_meta_decodes_bytes_to_str(self):
+        meta = reader.read_hdf_meta(self.tmpfile.name)
+        value, _units = meta['/measurement/sample/experimenter/name']
+        self.assertEqual(value, 'Anonymous')
+        self.assertIsInstance(value, str)
+
+    def test_read_hdf_meta_tolerates_nan_values(self):
+        meta = reader.read_hdf_meta(self.tmpfile.name)
+        value, _units = meta['/measurement/sample/environment/eurotherm1/thermocouple']
+        self.assertTrue(np.isnan(float(value)))
+
+    def test_read_hdf_meta_excludes_exchange_and_defaults_groups(self):
+        meta = reader.read_hdf_meta(self.tmpfile.name)
+        self.assertNotIn('/exchange/data', meta)
+        self.assertNotIn('/defaults/anything', meta)
+
+    def test_create_standard_meta_dx_extracts_known_paths(self):
+        std = reader.create_standard_meta(self.tmpfile.name, file_format='dx')
+        self.assertEqual(float(std['resolution'][0]), 1.5)
+        self.assertEqual(std['resolution'][1], '\u03bcm')
+        self.assertEqual(float(std['energy'][0]), 30.0)
+        self.assertEqual(std['energy'][1], 'keV')
+        self.assertEqual(float(std['sample_detector_distance'][0]), 180.0)
+        self.assertEqual(std['sample_detector_distance'][1], 'mm')
+        self.assertEqual(std['end_time'][0], '2026-11-03T12:29:53-0600')
+
+
+# The real-world fixture is a sanitized metadata-only copy of an APS
+# 2-BM scan (155 metadata entries, no projection / flat / dark / theta
+# arrays, 1.7 MiB). It catches schema-shape regressions that the
+# synthetic tests can't anticipate. Skipped gracefully if absent so a
+# contributor who removed the fixture locally still gets a usable
+# test run.
+_APS_FIXTURE = os.path.join(TEST_DIR, "test_data/aps_2bm_meta_sample.h5")
+
+
+@unittest.skipUnless(os.path.exists(_APS_FIXTURE),
+                     "optional real-file fixture missing: %s" % _APS_FIXTURE)
+class hdf_metadata_real_file_test_case(unittest.TestCase):
+    """Regression coverage against a real sanitized APS 2-BM scan."""
+
+    def test_read_hdf_meta_returns_expected_entry_count(self):
+        meta = reader.read_hdf_meta(_APS_FIXTURE)
+        self.assertEqual(len(meta), 155)
+
+    def test_read_hdf_meta_schema_sentinels(self):
+        """Spot-check a handful of representative paths across the tree."""
+        meta = reader.read_hdf_meta(_APS_FIXTURE)
+        for path in [
+            '/measurement/instrument/monochromator/energy',
+            '/measurement/instrument/detection_system/objective/resolution',
+            '/measurement/instrument/detector/serial_number',
+            '/process/acquisition/rotation/num_angles',
+            '/process/acquisition/end_date',
+        ]:
+            self.assertIn(path, meta, "missing %s" % path)
+
+    def test_read_hdf_meta_handles_nan_and_nonascii_without_error(self):
+        """The fixture includes NaN sensor readings plus 'μm' and '°' units
+        (both outside ASCII, so a regression in utf-8 attribute decoding
+        would break at least one of these)."""
+        meta = reader.read_hdf_meta(_APS_FIXTURE)
+        # Unit 'μm' (U+03BC) round-trips through bytes→utf-8
+        _value, units = meta['/measurement/instrument/detection_system/objective/resolution']
+        self.assertEqual(units, '\u03bcm')
+        # Unit '°' (U+00B0) — separate codepoint range, separate regression surface
+        _value, units = meta['/measurement/instrument/detector_motor_stack/setup/roll_cam1']
+        self.assertEqual(units, '\u00b0')
+        # NaN sensor reading is present and accessible (no decode error)
+        value, _units = meta['/measurement/sample/environment/eurotherm1/thermocouple']
+        self.assertTrue(np.isnan(float(value)))
+
+    def test_create_standard_meta_dx_matches_golden_values(self):
+        std = reader.create_standard_meta(_APS_FIXTURE, file_format='dx')
+        self.assertEqual(float(std['energy'][0]), 30.0)
+        self.assertEqual(std['energy'][1], 'keV')
+        self.assertAlmostEqual(float(std['resolution'][0]), 1.3988939999999994, places=10)
+        self.assertEqual(std['resolution'][1], '\u03bcm')
+        self.assertEqual(float(std['sample_detector_distance'][0]), 180.0)
+        self.assertEqual(std['sample_detector_distance'][1], 'mm')
+        self.assertEqual(std['end_time'][0], '2026-11-03T12:29:53-0600')
+
+    def test_fixture_contains_no_known_pii_patterns(self):
+        """Guard against anyone re-generating the fixture from a raw file
+        and forgetting the sanitization step. Stringifies non-string
+        values so numeric PII (badge / proposal / safety IDs) is caught
+        even if a future regeneration stores them as ints or floats."""
+        meta = reader.read_hdf_meta(_APS_FIXTURE)
+        banned = ('Pickering', 'usask', 'Ingrid', 'Saskatchewan',
+                  '1008279', '303204', '68737')
+        for path, (value, _units) in meta.items():
+            # scan string representation of every value, string or numeric
+            haystack = value if isinstance(value, str) else str(value)
+            for term in banned:
+                self.assertNotIn(term, haystack,
+                                 "PII %r found in %s: %r" % (term, path, value))
