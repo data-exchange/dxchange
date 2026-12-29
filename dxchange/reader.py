@@ -674,23 +674,19 @@ def read_dx_dims(fname, dataset):
 
     return shape
 
-def read_hdf_meta(fname, add_shape=True):
+def read_hdf_meta(fname):
     """
-    Get meta data and tree view of a generic hdf file.
+    Get meta data of a generic hdf file.
 
     Parameters
     ----------
-    file_path : str
+    fname : str
         Path to the file.
-    add_shape : bool
-        Including the shape of a dataset to the tree if True.
 
     Returns
     -------
-    tree : str
-        Graphic rapresentation of the hdf file structure
     meta : dict
-        Dictionary containing all the hdf file stored dict[key] = list. 
+        Dictionary containing all the hdf file stored dict[key] = list.
         list[0] contains the meta data value; list[1] its attribute (e.g. units).
     """
 
