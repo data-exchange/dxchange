@@ -302,7 +302,8 @@ def read_xrm_stack(fname, ind, slc=None):
     dict
         Combined metadata for the stack. ``thetas``, ``x_positions``,
         ``y_positions`` and ``z_positions`` are lists with one entry
-        per input file; other keys carry single values from the stack.
+        per input file; other keys carry the first file's metadata
+        values (not aggregated across the stack).
     """
     fname = _check_read(fname)
     list_fname = _list_file_stack(fname, ind)
@@ -695,8 +696,10 @@ def read_hdf_meta(fname):
     Returns
     -------
     meta : dict
-        Dictionary containing all the hdf file stored dict[key] = list.
-        list[0] contains the meta data value; list[1] its attribute (e.g. units).
+        Dictionary of metadata datasets outside the ``exchange`` and
+        ``defaults`` top-level groups, keyed by HDF5 path:
+        ``dict[key] = [value, units]`` where ``units`` is ``None`` when
+        the dataset has no ``units`` attribute.
     """
 
     mp = Hdf5MetadataReader(fname)
@@ -721,12 +724,20 @@ def create_standard_meta(file_name, file_format='dx'):
     Returns
     -------
     dict
-        Standardized metadata dictionary. On success contains the keys
-        ``resolution``, ``sample_detector_distance``, ``energy`` and
-        ``end_time``. The dictionary is empty when the layout is
-        unsupported; when one of the expected HDF5 paths is missing,
-        the lookup is aborted at that point and keys not yet assigned
-        are absent from the result.
+        Standardized metadata dictionary. The keys present depend on
+        ``file_format``:
+
+        - ``'dx'`` and ``'nexus-esrf'``: ``resolution``,
+          ``sample_detector_distance``, ``energy`` and ``end_time``.
+        - ``'nexus-dls'``: ``resolution``, ``sample_detector_distance``
+          and ``end_time`` (no ``energy``).
+        - ``'nexus-desy'``: ``resolution``, ``sample_detector_distance``
+          and ``energy`` (no ``end_time``).
+
+        The dictionary is empty when the layout is unsupported. When
+        one of the expected HDF5 paths is missing from the source
+        file the lookup is aborted at that point, so keys not yet
+        assigned are absent from the result.
     """
 
     std_meta = {}
