@@ -54,6 +54,8 @@ from dxchange import reader
 import numpy as np
 from numpy.testing import assert_equal
 import os
+import tempfile
+import h5py
 
 TEST_DIR = os.path.dirname(os.path.dirname(__file__))
 
@@ -435,7 +437,6 @@ class hdf_metadata_synthetic_test_case(unittest.TestCase):
     fails with a named test rather than a cryptic assertion."""
 
     def setUp(self):
-        import tempfile, h5py
         self.tmpfile = tempfile.NamedTemporaryFile(suffix='.h5', delete=False)
         self.tmpfile.close()
         with h5py.File(self.tmpfile.name, 'w') as f:
@@ -485,7 +486,11 @@ class hdf_metadata_synthetic_test_case(unittest.TestCase):
             f.create_dataset('/defaults/anything', data=np.array([1]))
 
     def tearDown(self):
-        os.unlink(self.tmpfile.name)
+        # guard: if setUp raised before self.tmpfile was bound, don't mask
+        # the original traceback with a secondary AttributeError here.
+        tmp = getattr(self, 'tmpfile', None)
+        if tmp is not None and os.path.exists(tmp.name):
+            os.unlink(tmp.name)
 
     def test_read_hdf_meta_returns_dict_of_value_units_pairs(self):
         meta = reader.read_hdf_meta(self.tmpfile.name)
@@ -556,11 +561,16 @@ class hdf_metadata_real_file_test_case(unittest.TestCase):
             self.assertIn(path, meta, "missing %s" % path)
 
     def test_read_hdf_meta_handles_nan_and_nonascii_without_error(self):
-        """The fixture includes NaN sensor readings and 'μm' / '°' units."""
+        """The fixture includes NaN sensor readings plus 'μm' and '°' units
+        (both outside ASCII, so a regression in utf-8 attribute decoding
+        would break at least one of these)."""
         meta = reader.read_hdf_meta(_APS_FIXTURE)
-        # Unit 'μm' round-trips through bytes→utf-8
+        # Unit 'μm' (U+03BC) round-trips through bytes→utf-8
         _value, units = meta['/measurement/instrument/detection_system/objective/resolution']
         self.assertEqual(units, '\u03bcm')
+        # Unit '°' (U+00B0) — separate codepoint range, separate regression surface
+        _value, units = meta['/measurement/instrument/detector_motor_stack/setup/roll_cam1']
+        self.assertEqual(units, '\u00b0')
         # NaN sensor reading is present and accessible (no decode error)
         value, _units = meta['/measurement/sample/environment/eurotherm1/thermocouple']
         self.assertTrue(np.isnan(float(value)))
@@ -577,13 +587,15 @@ class hdf_metadata_real_file_test_case(unittest.TestCase):
 
     def test_fixture_contains_no_known_pii_patterns(self):
         """Guard against anyone re-generating the fixture from a raw file
-        and forgetting the sanitization step."""
+        and forgetting the sanitization step. Stringifies non-string
+        values so numeric PII (badge / proposal / safety IDs) is caught
+        even if a future regeneration stores them as ints or floats."""
         meta = reader.read_hdf_meta(_APS_FIXTURE)
         banned = ('Pickering', 'usask', 'Ingrid', 'Saskatchewan',
                   '1008279', '303204', '68737')
         for path, (value, _units) in meta.items():
-            if not isinstance(value, str):
-                continue
+            # scan string representation of every value, string or numeric
+            haystack = value if isinstance(value, str) else str(value)
             for term in banned:
-                self.assertNotIn(term, value,
+                self.assertNotIn(term, haystack,
                                  "PII %r found in %s: %r" % (term, path, value))
