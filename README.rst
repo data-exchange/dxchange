@@ -2,6 +2,14 @@
 DXchange
 ========
 
+.. image:: https://github.com/data-exchange/dxchange/actions/workflows/tests.yml/badge.svg
+   :target: https://github.com/data-exchange/dxchange/actions/workflows/tests.yml
+   :alt: tests
+
+.. image:: https://readthedocs.org/projects/dxchange/badge/?version=latest
+   :target: https://dxchange.readthedocs.io/en/latest/?badge=latest
+   :alt: docs
+
 `DXchange <https://github.com/data-exchange/DXchange>`_ provides an interface with
 `TomoPy <http://tomopy.readthedocs.org/>`_ and raw tomographic
 data collected at different synchrotron facilities including the Data Exchange
