@@ -163,14 +163,16 @@ def read_tiff(fname, slc=None, angle=None, mblur=None):
         Range of values for slicing data in each axis.
         ((start_1, end_1, step_1), ... , (start_N, end_N, step_N))
         defines slicing parameters for each axis of the data matrix.
-    angle : angle in degree(+ ccw), optional
-        angle of rotation after open the image.
-    mblur : size of median filter (should be positive integer >= 3)
+    angle : float, optional
+        Angle of rotation in degrees (positive = counter-clockwise)
+        applied after opening the image.
+    mblur : int, optional
+        Size of the median filter kernel (positive integer >= 3).
 
     Returns
     -------
     ndarray
-        Output 2D image.
+        Output image (2D for a single-page TIFF, 3D for a multi-page TIFF).
     """
     fname = _check_read(fname)
     _arr = tifffile.imread(fname, out='memmap')
@@ -200,16 +202,19 @@ def read_tiff_stack(fname, ind, digit=None, slc=None, angle=None, mblur=None):
     ----------
     fname : str
         One of the file names in the tiff stack.
-    ind : list of int
+    ind : sequence of int
         Indices of the files to read.
-    digit : int
+    digit : int, optional
         (Deprecated) Number of digits used in indexing stacked files.
     slc : sequence of tuples, optional
         Range of values for slicing data in each axis.
         ((start_1, end_1, step_1), ... , (start_N, end_N, step_N))
         defines slicing parameters for each axis of the data matrix.
-    angle : angle to rotate after reading the tiff image
-    mblue : median filter
+    angle : float, optional
+        Angle of rotation in degrees (positive = counter-clockwise)
+        applied to each image after reading.
+    mblur : int, optional
+        Size of the median filter kernel (positive integer >= 3).
 
     Returns
     -------
@@ -282,8 +287,8 @@ def read_xrm_stack(fname, ind, slc=None):
     Parameters
     ----------
     fname : str
-        One of the file names in the tiff stack.
-    ind : list of int
+        One of the file names in the xrm stack.
+    ind : sequence of int
         Indices of the files to read.
     slc : sequence of tuples, optional
         Range of values for slicing data in each axis.
@@ -294,6 +299,10 @@ def read_xrm_stack(fname, ind, slc=None):
     -------
     ndarray
         Output 3D image.
+    dict
+        Combined metadata for the stack. ``thetas``, ``x_positions``,
+        ``y_positions`` and ``z_positions`` are lists with one entry
+        per input file; other keys carry single values from the stack.
     """
     fname = _check_read(fname)
     list_fname = _list_file_stack(fname, ind)
@@ -330,8 +339,8 @@ def read_aps_1id_metafile(metafn):
 
     Returns
     -------
-    dataframe
-        Metadata stored as Pandas DataFrame.
+    pandas.DataFrame
+        Metadata concatenated from every valid layer in the log file.
     """
     # use pandas to organize metadata
     with open(metafn) as f:
@@ -704,15 +713,20 @@ def create_standard_meta(file_name, file_format='dx'):
     Parameters
     ----------
     file_name : str
-        File name of the HDF5 input file
-
-    file_format : str
-        Defines a specific hdf layout
+        File name of the HDF5 input file.
+    file_format : str, optional
+        Identifier of the source HDF5 layout. One of ``'dx'`` (default),
+        ``'nexus-esrf'``, ``'nexus-dls'`` or ``'nexus-desy'``.
 
     Returns
     -------
-    meta
-        Standardized meta data dictionary
+    dict
+        Standardized metadata dictionary. On success contains the keys
+        ``resolution``, ``sample_detector_distance``, ``energy`` and
+        ``end_time``. The dictionary is empty when the layout is
+        unsupported; when one of the expected HDF5 paths is missing,
+        the lookup is aborted at that point and keys not yet assigned
+        are absent from the result.
     """
 
     std_meta = {}
@@ -764,8 +778,8 @@ def read_hdf5(fname, dataset, slc=None, dtype=None, shared=False):
         defines slicing parameters for each axis of the data matrix.
     dtype : numpy datatype (optional)
         Convert data to this datatype on read if specified.
-    shared : bool (optional)
-        If True, read data into shared memory location.  Defaults to True.
+    shared : bool, optional
+        If True, read data into a shared memory location. Defaults to False.
 
     Returns
     -------
@@ -929,6 +943,11 @@ def read_fits(fname, fixdtype=True):
     ----------
     fname : str
         String defining the path of file or file name.
+    fixdtype : bool, optional
+        If True, override astropy's reported dtype using the BITPIX
+        value read directly from the FITS header. Worked around a bug
+        in astropy 1.0.5; usually unneeded on modern astropy. Defaults
+        to True.
 
     Returns
     -------
@@ -1195,25 +1214,27 @@ def read_hdf5_stack(h5group, dname, ind, digit=4, slc=None, out_ind=None):
 
     Parameters
     ----------
-
-    fname : str
-        One of the dataset names in the dataset stack
-
-    ind : list of int
-        Indices of the datasets to be read
-
-    digit : int
-        (Deprecated) Number of digits indexing the stacked datasets
-
-    slc : {sequence, int}
+    h5group : h5py.Group
+        Open HDF5 group that contains the stacked datasets.
+    dname : str
+        One of the dataset names in the dataset stack.
+    ind : sequence of int
+        Indices of the datasets to be read.
+    digit : int, optional
+        (Deprecated) Number of digits indexing the stacked datasets.
+    slc : sequence of tuples, optional
         Range of values for slicing data.
         ((start_1, end_1, step_1), ... , (start_N, end_N, step_N))
-        defines slicing parameters for each axis of the data matrix
+        defines slicing parameters for each axis of the data matrix.
+    out_ind : sequence of int, optional
+        Outer level indices for files with two levels of indexing,
+        e.g. ``[name_000_000.tif, name_000_001.tif, ..., name_000_lmn.tif,
+        name_001_lmn.tif, ..., name_fgh_lmn.tif]``.
 
-    out_ind : list of int, optional
-        Outer level indices for files with two levels of indexing.
-        i.e. [name_000_000.tif, name_000_001.tif, ..., name_000_lmn.tif,
-        name_001_lmn.tif, ..., ..., name_fgh_lmn.tif]
+    Returns
+    -------
+    ndarray
+        3D array stacking the selected datasets along axis 0.
     """
 
     list_fname = _list_file_stack(dname, ind, digit)
