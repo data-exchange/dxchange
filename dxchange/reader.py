@@ -538,24 +538,38 @@ def read_ole_metadata(ole):
 
     Returns
     -------
-    tuple
-        A tuple of image metadata.
+    dict
+        Metadata dictionary. Scalar entries (``image_width``,
+        ``image_height``, ``data_type``, ``number_of_images``,
+        ``pixel_size``, ``reference_data_type``) come back as plain
+        Python values or ``None`` when the underlying OLE stream is
+        absent. String entries (``facility``, ``reference_filename``)
+        are decoded as UTF-8 with trailing null padding stripped, or
+        ``None``. Per-projection arrays (``thetas`` in radians,
+        ``x_positions``, ``y_positions``, ``z_positions``,
+        ``x-shifts``, ``y-shifts``) are lists of floats or ``None``.
+        ``reference`` is the embedded reference image as an ndarray,
+        or ``None``.
     """
 
     number_of_images = _read_ole_value(ole, "ImageInfo/NoOfImages", "<I")
 
+    thetas_deg = _read_ole_arr(
+        ole, 'ImageInfo/Angles', "<{0}f".format(number_of_images))
+
     metadata = {
-        'facility': _read_ole_value(ole, 'SampleInfo/Facility', '<50s'),
+        'facility': _decode_ole_string(
+            _read_ole_value(ole, 'SampleInfo/Facility', '<50s')),
         'image_width': _read_ole_value(ole, 'ImageInfo/ImageWidth', '<I'),
         'image_height': _read_ole_value(ole, 'ImageInfo/ImageHeight', '<I'),
         'data_type': _read_ole_value(ole, 'ImageInfo/DataType', '<1I'),
         'number_of_images': number_of_images,
         'pixel_size': _read_ole_value(ole, 'ImageInfo/pixelsize', '<f'),
-        'reference_filename': _read_ole_value(ole, 'ImageInfo/referencefile', '<260s'),
+        'reference_filename': _decode_ole_string(
+            _read_ole_value(ole, 'ImageInfo/referencefile', '<260s')),
         'reference_data_type': _read_ole_value(ole, 'referencedata/DataType', '<1I'),
-        # NOTE: converting theta to radians from degrees
-        'thetas': _read_ole_arr(
-            ole, 'ImageInfo/Angles', "<{0}f".format(number_of_images)) * np.pi / 180.,
+        # NOTE: thetas are stored on disk in degrees; dxchange returns radians.
+        'thetas': thetas_deg * np.pi / 180. if thetas_deg is not None else None,
         'x_positions': _read_ole_arr(
             ole, 'ImageInfo/XPosition', "<{0}f".format(number_of_images)),
         'y_positions': _read_ole_arr(
@@ -570,15 +584,6 @@ def read_ole_metadata(ole):
     for key in ("thetas", "x_positions", "y_positions", "z_positions"):
         if metadata[key] is not None:
             metadata[key] = metadata[key].tolist()
-    # special case to remove trailing null characters
-    reference_filename = _read_ole_value(ole, 'ImageInfo/referencefile', '<260s')
-    if reference_filename is not None:
-        for i in range(len(reference_filename)):
-            if reference_filename[i] == '\x00':
-                # null terminate
-                reference_filename = reference_filename[:i]
-                break
-    metadata['reference_filename'] = reference_filename
     if ole.exists('referencedata/image'):
         reference = _read_ole_image(ole, 'referencedata/image', metadata, metadata['reference_data_type'])
     else:
@@ -1195,16 +1200,37 @@ def _read_ole_value(ole, label, struct_fmt):
 
 def _read_ole_arr(ole, label, struct_fmt):
     """
-    Reads the numpy array associated with label in an ole file
+    Reads the numpy array associated with label in an ole file.
+
+    Returns a 1-D array of as many float32 values as the stream holds.
+    `struct_fmt` is accepted for backward compatibility but ignored —
+    the array is always decoded as little-endian float32. (Raises
+    ValueError only if the stream's byte count is not a multiple of 4,
+    which would indicate the stream is not a float32 array.)
     """
     if not ole.exists(label):
         return None
 
     stream = ole.openstream(label)
     data = stream.read()
-    arr = np.frombuffer(data, dtype=np.dtype(struct_fmt))[0]
+    return np.frombuffer(data, dtype='<f4')
 
-    return arr
+
+def _decode_ole_string(raw):
+    """
+    Decode a null-padded, fixed-slot byte string as UTF-8, dropping the
+    trailing NUL run. Returns None on None input, and None on a slot
+    that is all NULs (the Zeiss convention for an unpopulated field).
+    """
+    if raw is None:
+        return None
+    if isinstance(raw, bytes):
+        i = raw.find(b'\x00')
+        trimmed = raw[:i] if i >= 0 else raw
+        if not trimmed:
+            return None
+        return trimmed.decode('utf-8', errors='replace')
+    return raw
 
 
 def _read_ole_image(ole, label, metadata, datatype=None):
