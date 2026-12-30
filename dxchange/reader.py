@@ -311,19 +311,23 @@ def read_xrm_stack(fname, ind, slc=None):
     number_of_images = len(ind)
     arr, metadata = _init_ole_arr_from_stack(
         list_fname[0], number_of_images, slc)
+    # read_ole_metadata can now legitimately return None for any of these
+    # (e.g. when ImageInfo/Angles is absent). Normalize to an empty list
+    # and skip the del-first-entry step in that case so the append loop
+    # below produces a clean per-file list.
     for key in ("thetas", "x_positions", "y_positions", "z_positions"):
-        metadata[key] = list(metadata[key])
-    del metadata["thetas"][0]
-    del metadata["x_positions"][0]
-    del metadata["y_positions"][0]
-    del metadata["z_positions"][0]
+        if metadata[key] is None:
+            metadata[key] = []
+        else:
+            metadata[key] = list(metadata[key])
+            del metadata[key][0]
 
     for m, fname in enumerate(list_fname):
         arr[m], angle_metadata = read_xrm(fname, slc)
-        metadata["thetas"].append(angle_metadata["thetas"][0])
-        metadata["x_positions"].append(angle_metadata["x_positions"][0])
-        metadata["y_positions"].append(angle_metadata["y_positions"][0])
-        metadata["z_positions"].append(angle_metadata["z_positions"][0])
+        for key in ("thetas", "x_positions", "y_positions", "z_positions"):
+            per_file = angle_metadata.get(key)
+            if per_file:
+                metadata[key].append(per_file[0])
 
     _log_imported_data(fname, arr)
     return arr, metadata
@@ -545,11 +549,11 @@ def read_ole_metadata(ole):
         Python values or ``None`` when the underlying OLE stream is
         absent. String entries (``facility``, ``reference_filename``)
         are decoded as UTF-8 with trailing null padding stripped, or
-        ``None``. Per-projection arrays (``thetas`` in radians,
-        ``x_positions``, ``y_positions``, ``z_positions``,
-        ``x-shifts``, ``y-shifts``) are lists of floats or ``None``.
-        ``reference`` is the embedded reference image as an ndarray,
-        or ``None``.
+        ``None``. Per-projection arrays ``thetas`` (in radians),
+        ``x_positions``, ``y_positions`` and ``z_positions`` come back
+        as lists of floats or ``None``; ``x-shifts`` and ``y-shifts``
+        come back as 1-D float32 ndarrays or ``None``. ``reference``
+        is the embedded reference image as an ndarray, or ``None``.
     """
 
     number_of_images = _read_ole_value(ole, "ImageInfo/NoOfImages", "<I")
@@ -1198,22 +1202,38 @@ def _read_ole_value(ole, label, struct_fmt):
     return value
 
 
+_OLE_ARR_COUNT_RE = re.compile(r"<(\d+)f$")
+
+
 def _read_ole_arr(ole, label, struct_fmt):
     """
     Reads the numpy array associated with label in an ole file.
 
-    Returns a 1-D array of as many float32 values as the stream holds.
-    `struct_fmt` is accepted for backward compatibility but ignored —
-    the array is always decoded as little-endian float32. (Raises
-    ValueError only if the stream's byte count is not a multiple of 4,
-    which would indicate the stream is not a float32 array.)
+    `struct_fmt` is parsed for its float count (e.g. ``"<1601f"``);
+    the stream is decoded as little-endian float32. If the stream
+    holds a different number of floats than requested, a warning is
+    logged and the array is truncated (or the whole stream is
+    returned if it is shorter) so per-projection correspondence is
+    preserved as far as possible.
     """
     if not ole.exists(label):
         return None
 
     stream = ole.openstream(label)
     data = stream.read()
-    return np.frombuffer(data, dtype='<f4')
+    arr = np.frombuffer(data, dtype='<f4')
+
+    m = _OLE_ARR_COUNT_RE.match(struct_fmt)
+    if m is not None:
+        expected = int(m.group(1))
+        if arr.size != expected:
+            logger.warning(
+                "OLE stream %s holds %d float32 values but %d were "
+                "expected; truncating to the smaller count.",
+                label, arr.size, expected,
+            )
+            arr = arr[:expected]
+    return arr
 
 
 def _decode_ole_string(raw):

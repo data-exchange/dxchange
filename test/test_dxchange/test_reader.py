@@ -601,46 +601,86 @@ class hdf_metadata_real_file_test_case(unittest.TestCase):
                                  "PII %r found in %s: %r" % (term, path, value))
 
 
+import struct as _struct
+
+
+class _FakeStream:
+    def __init__(self, data):
+        self._d = data
+    def read(self):
+        return self._d
+
+
+class _FakeOle:
+    """Minimal OleFileIO stand-in for testing the OLE helpers and
+    read_ole_metadata without constructing an actual OLE compound
+    document (there's no pure-Python OLE writer)."""
+    def __init__(self, streams):
+        self._s = streams
+    def exists(self, k):
+        return k in self._s
+    def openstream(self, k):
+        return _FakeStream(self._s[k])
+
+
+def _pack_u32(v):
+    return _struct.pack("<I", v)
+
+
+def _pack_f32_array(values):
+    return _struct.pack("<{0}f".format(len(values)), *values)
+
+
 class ole_helpers_test_case(unittest.TestCase):
     """Unit tests for the private OLE helpers used by read_ole_metadata."""
-
-    class _FakeStream:
-        def __init__(self, data):
-            self._d = data
-        def read(self):
-            return self._d
-
-    class _FakeOle:
-        def __init__(self, streams):
-            self._s = streams
-        def exists(self, k):
-            return k in self._s
-        def openstream(self, k):
-            return ole_helpers_test_case._FakeStream(self._s[k])
 
     # _read_ole_arr
 
     def test_read_ole_arr_returns_none_for_missing_stream(self):
         self.assertIsNone(
-            reader._read_ole_arr(self._FakeOle({}), "absent", "<3f"))
+            reader._read_ole_arr(_FakeOle({}), "absent", "<3f"))
 
     def test_read_ole_arr_decodes_correctly_sized_stream(self):
         # three float32: 1.0, 2.0, 3.0
         data = b"\x00\x00\x80?\x00\x00\x00@\x00\x00@@"
-        arr = reader._read_ole_arr(self._FakeOle({"foo": data}), "foo", "<3f")
+        arr = reader._read_ole_arr(_FakeOle({"foo": data}), "foo", "<3f")
         self.assertEqual(arr.shape, (3,))
         self.assertEqual(arr.dtype, np.dtype("<f4"))
         np.testing.assert_allclose(arr, [1.0, 2.0, 3.0])
 
-    def test_read_ole_arr_returns_whats_available_when_stream_is_shorter(self):
-        """Regression: old np.dtype('<Nf') idiom raised ValueError when
-        the stream didn't match the requested count. The fix returns as
-        many floats as the stream actually holds."""
+    def test_read_ole_arr_truncates_when_stream_is_shorter(self):
+        """When the stream holds fewer floats than struct_fmt declares,
+        _read_ole_arr logs a warning and returns what's available —
+        preserving per-projection correspondence as far as possible
+        instead of raising ValueError the way the old np.dtype('<Nf')
+        idiom did."""
         # caller asks for 4 floats, stream has 2
         data = b"\x00\x00\x80?\x00\x00\x00@"
-        arr = reader._read_ole_arr(self._FakeOle({"foo": data}), "foo", "<4f")
+        with self.assertLogs(reader.logger, level="WARNING") as captured:
+            arr = reader._read_ole_arr(_FakeOle({"foo": data}), "foo", "<4f")
         self.assertEqual(arr.shape, (2,))
         np.testing.assert_allclose(arr, [1.0, 2.0])
+        self.assertTrue(
+            any("holds 2 float32 values but 4 were expected" in m
+                for m in captured.output),
+            captured.output,
+        )
+
+    def test_read_ole_arr_truncates_when_stream_is_longer(self):
+        """A padded stream must not silently misalign per-projection
+        metadata. _read_ole_arr truncates to the requested count and
+        logs a warning."""
+        # caller asks for 2 floats, stream has 3
+        data = b"\x00\x00\x80?\x00\x00\x00@\x00\x00@@"
+        with self.assertLogs(reader.logger, level="WARNING") as captured:
+            arr = reader._read_ole_arr(_FakeOle({"foo": data}), "foo", "<2f")
+        self.assertEqual(arr.shape, (2,))
+        np.testing.assert_allclose(arr, [1.0, 2.0])
+        self.assertTrue(
+            any("holds 3 float32 values but 2 were expected" in m
+                for m in captured.output),
+            captured.output,
+        )
 
     # _decode_ole_string
 
@@ -664,41 +704,19 @@ class read_ole_metadata_null_paths_test_case(unittest.TestCase):
     streams are missing — in particular, missing ImageInfo/Angles
     used to trip a crash on the degrees-to-radians conversion."""
 
-    class _FakeStream:
-        def __init__(self, data):
-            self._d = data
-        def read(self):
-            return self._d
-
-    class _FakeOle:
-        def __init__(self, streams):
-            self._s = streams
-        def exists(self, k):
-            return k in self._s
-        def openstream(self, k):
-            return read_ole_metadata_null_paths_test_case._FakeStream(self._s[k])
-
-    def _pack_u32(self, v):
-        import struct
-        return struct.pack("<I", v)
-
-    def _pack_f32_array(self, values):
-        import struct
-        return struct.pack("<{0}f".format(len(values)), *values)
-
     def test_missing_angles_yields_none_thetas_not_a_crash(self):
         """Regression for the None * np.pi/180 TypeError."""
         streams = {
-            "ImageInfo/NoOfImages": self._pack_u32(3),
-            "ImageInfo/ImageWidth": self._pack_u32(100),
-            "ImageInfo/ImageHeight": self._pack_u32(100),
-            "ImageInfo/DataType": self._pack_u32(5),
+            "ImageInfo/NoOfImages": _pack_u32(3),
+            "ImageInfo/ImageWidth": _pack_u32(100),
+            "ImageInfo/ImageHeight": _pack_u32(100),
+            "ImageInfo/DataType": _pack_u32(5),
             # positions present; ImageInfo/Angles deliberately absent
-            "ImageInfo/XPosition": self._pack_f32_array([1.0, 2.0, 3.0]),
-            "ImageInfo/YPosition": self._pack_f32_array([4.0, 5.0, 6.0]),
-            "ImageInfo/ZPosition": self._pack_f32_array([7.0, 8.0, 9.0]),
+            "ImageInfo/XPosition": _pack_f32_array([1.0, 2.0, 3.0]),
+            "ImageInfo/YPosition": _pack_f32_array([4.0, 5.0, 6.0]),
+            "ImageInfo/ZPosition": _pack_f32_array([7.0, 8.0, 9.0]),
         }
-        md = reader.read_ole_metadata(self._FakeOle(streams))
+        md = reader.read_ole_metadata(_FakeOle(streams))
         self.assertIsNone(md["thetas"])
         self.assertEqual(md["x_positions"], [1.0, 2.0, 3.0])
 
@@ -707,11 +725,11 @@ class read_ole_metadata_null_paths_test_case(unittest.TestCase):
         null-strip only ran for reference_filename. Now both go through
         _decode_ole_string."""
         streams = {
-            "ImageInfo/NoOfImages": self._pack_u32(1),
-            "ImageInfo/Angles": self._pack_f32_array([0.0]),
+            "ImageInfo/NoOfImages": _pack_u32(1),
+            "ImageInfo/Angles": _pack_f32_array([0.0]),
             # SampleInfo/Facility absent
         }
-        md = reader.read_ole_metadata(self._FakeOle(streams))
+        md = reader.read_ole_metadata(_FakeOle(streams))
         self.assertIsNone(md["facility"])
 
     def test_populated_facility_decodes_to_str(self):
@@ -719,11 +737,11 @@ class read_ole_metadata_null_paths_test_case(unittest.TestCase):
         proper Python str, not raw bytes with null padding."""
         # 50-byte slot: "APS" then nulls
         streams = {
-            "ImageInfo/NoOfImages": self._pack_u32(1),
-            "ImageInfo/Angles": self._pack_f32_array([0.0]),
+            "ImageInfo/NoOfImages": _pack_u32(1),
+            "ImageInfo/Angles": _pack_f32_array([0.0]),
             "SampleInfo/Facility": b"APS" + b"\x00" * 47,
         }
-        md = reader.read_ole_metadata(self._FakeOle(streams))
+        md = reader.read_ole_metadata(_FakeOle(streams))
         self.assertEqual(md["facility"], "APS")
 
     def test_reference_filename_still_decodes_populated_slot(self):
@@ -731,9 +749,9 @@ class read_ole_metadata_null_paths_test_case(unittest.TestCase):
         used to be a second OLE read; now it's a single decode via
         _decode_ole_string."""
         streams = {
-            "ImageInfo/NoOfImages": self._pack_u32(1),
-            "ImageInfo/Angles": self._pack_f32_array([0.0]),
+            "ImageInfo/NoOfImages": _pack_u32(1),
+            "ImageInfo/Angles": _pack_f32_array([0.0]),
             "ImageInfo/referencefile": b"D:\\flat.xrm" + b"\x00" * 249,
         }
-        md = reader.read_ole_metadata(self._FakeOle(streams))
+        md = reader.read_ole_metadata(_FakeOle(streams))
         self.assertEqual(md["reference_filename"], "D:\\flat.xrm")
