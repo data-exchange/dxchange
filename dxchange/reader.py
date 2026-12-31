@@ -550,7 +550,25 @@ def read_xrm_meta(fname):
     Returns
     -------
     dict
-        See :func:`_read_ole_metadata` for the full dict layout.
+        Metadata dictionary with the following keys:
+
+        Scalars (come back as plain Python values, or ``None`` when
+        the underlying OLE stream is absent): ``image_width``,
+        ``image_height``, ``data_type``, ``number_of_images``,
+        ``pixel_size``, ``reference_data_type``.
+
+        Strings (decoded as UTF-8 with trailing null padding
+        stripped, or ``None``): ``facility``, ``reference_filename``.
+
+        Per-projection arrays as lists of floats, or ``None``:
+        ``thetas`` (in radians, converted from on-disk degrees),
+        ``x_positions``, ``y_positions``, ``z_positions``.
+
+        Per-projection arrays as 1-D float32 ndarrays, or ``None``:
+        ``x-shifts``, ``y-shifts``.
+
+        Embedded reference image as an ndarray, or ``None``:
+        ``reference``.
     """
     fname = _check_read(fname)
     ole = olefile.OleFileIO(fname)

@@ -797,11 +797,25 @@ class read_xrm_meta_test_case(unittest.TestCase):
             reader.read_xrm_meta("/nonexistent/path/to/some.xrm")
 
     def test_read_xrm_meta_closes_the_ole_file(self):
-        """Regression: the wrapper must not leak the OleFileIO handle.
-        Verified by reading the same file N times in a tight loop; if
-        a handle leaked each call, the OS file-descriptor limit would
-        be hit quickly on real systems. This is a smoke test, not a
-        proof, but it at least exercises the try/finally close path."""
-        for _ in range(50):
+        """Regression: the wrapper must call OleFileIO.close() in a
+        try/finally. Enforced deterministically by wrapping close()
+        and counting invocations, so a future refactor that drops the
+        try/finally is caught in CI (not merely hoped against)."""
+        import unittest.mock as mock
+        real_ole_cls = reader.olefile.OleFileIO
+        close_calls = [0]
+
+        def _wrapped(*args, **kwargs):
+            inst = real_ole_cls(*args, **kwargs)
+            real_close = inst.close
+            def _counted_close(*a, **kw):
+                close_calls[0] += 1
+                return real_close(*a, **kw)
+            inst.close = _counted_close
+            return inst
+
+        with mock.patch.object(reader.olefile, "OleFileIO", _wrapped):
             md = reader.read_xrm_meta(self.XRM_FIXTURE)
-            self.assertEqual(md["image_width"], 512)
+        self.assertEqual(md["image_width"], 512)
+        self.assertEqual(close_calls[0], 1,
+                         "read_xrm_meta must close the OleFileIO handle exactly once")
