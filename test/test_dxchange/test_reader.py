@@ -613,7 +613,7 @@ class _FakeStream:
 
 class _FakeOle:
     """Minimal OleFileIO stand-in for testing the OLE helpers and
-    read_ole_metadata without constructing an actual OLE compound
+    _read_ole_metadata without constructing an actual OLE compound
     document (there's no pure-Python OLE writer)."""
     def __init__(self, streams):
         self._s = streams
@@ -632,7 +632,7 @@ def _pack_f32_array(values):
 
 
 class ole_helpers_test_case(unittest.TestCase):
-    """Unit tests for the private OLE helpers used by read_ole_metadata."""
+    """Unit tests for the private OLE helpers used by _read_ole_metadata."""
 
     # _read_ole_arr
 
@@ -700,7 +700,7 @@ class ole_helpers_test_case(unittest.TestCase):
 
 
 class read_ole_metadata_null_paths_test_case(unittest.TestCase):
-    """read_ole_metadata should degrade gracefully when expected
+    """_read_ole_metadata should degrade gracefully when expected
     streams are missing — in particular, missing ImageInfo/Angles
     used to trip a crash on the degrees-to-radians conversion."""
 
@@ -716,7 +716,7 @@ class read_ole_metadata_null_paths_test_case(unittest.TestCase):
             "ImageInfo/YPosition": _pack_f32_array([4.0, 5.0, 6.0]),
             "ImageInfo/ZPosition": _pack_f32_array([7.0, 8.0, 9.0]),
         }
-        md = reader.read_ole_metadata(_FakeOle(streams))
+        md = reader._read_ole_metadata(_FakeOle(streams))
         self.assertIsNone(md["thetas"])
         self.assertEqual(md["x_positions"], [1.0, 2.0, 3.0])
 
@@ -729,7 +729,7 @@ class read_ole_metadata_null_paths_test_case(unittest.TestCase):
             "ImageInfo/Angles": _pack_f32_array([0.0]),
             # SampleInfo/Facility absent
         }
-        md = reader.read_ole_metadata(_FakeOle(streams))
+        md = reader._read_ole_metadata(_FakeOle(streams))
         self.assertIsNone(md["facility"])
 
     def test_populated_facility_decodes_to_str(self):
@@ -741,7 +741,7 @@ class read_ole_metadata_null_paths_test_case(unittest.TestCase):
             "ImageInfo/Angles": _pack_f32_array([0.0]),
             "SampleInfo/Facility": b"APS" + b"\x00" * 47,
         }
-        md = reader.read_ole_metadata(_FakeOle(streams))
+        md = reader._read_ole_metadata(_FakeOle(streams))
         self.assertEqual(md["facility"], "APS")
 
     def test_reference_filename_still_decodes_populated_slot(self):
@@ -753,5 +753,55 @@ class read_ole_metadata_null_paths_test_case(unittest.TestCase):
             "ImageInfo/Angles": _pack_f32_array([0.0]),
             "ImageInfo/referencefile": b"D:\\flat.xrm" + b"\x00" * 249,
         }
-        md = reader.read_ole_metadata(_FakeOle(streams))
+        md = reader._read_ole_metadata(_FakeOle(streams))
         self.assertEqual(md["reference_filename"], "D:\\flat.xrm")
+
+
+class read_xrm_meta_test_case(unittest.TestCase):
+    """read_xrm_meta is the path-based public wrapper that mirrors
+    read_hdf_meta for Zeiss/Xradia files."""
+
+    XRM_FIXTURE = os.path.join(TEST_DIR, "test_data/test_chip00.xrm")
+    TXRM_FIXTURE = os.path.join(TEST_DIR, "test_data/txrm_test_chip_tomo.txrm")
+
+    def test_read_xrm_meta_returns_dict_with_expected_shape(self):
+        md = reader.read_xrm_meta(self.XRM_FIXTURE)
+        self.assertIsInstance(md, dict)
+        for key in ("image_width", "image_height", "number_of_images",
+                    "pixel_size", "thetas", "x_positions", "y_positions",
+                    "z_positions", "facility", "reference_filename",
+                    "reference"):
+            self.assertIn(key, md)
+
+    def test_read_xrm_meta_single_image_metadata_matches_known_values(self):
+        md = reader.read_xrm_meta(self.XRM_FIXTURE)
+        self.assertEqual(md["image_width"], 512)
+        self.assertEqual(md["image_height"], 512)
+        self.assertEqual(md["number_of_images"], 1)
+        self.assertEqual(len(md["thetas"]), 1)
+        self.assertAlmostEqual(md["thetas"][0], np.deg2rad(-0.06), places=5)
+
+    def test_read_xrm_meta_txrm_reports_seven_projections(self):
+        md = reader.read_xrm_meta(self.TXRM_FIXTURE)
+        self.assertEqual(md["number_of_images"], 7)
+        self.assertEqual(len(md["thetas"]), 7)
+        self.assertEqual(len(md["x_positions"]), 7)
+
+    def test_read_xrm_meta_accepts_pathlike(self):
+        import pathlib
+        md = reader.read_xrm_meta(pathlib.Path(self.XRM_FIXTURE))
+        self.assertEqual(md["image_width"], 512)
+
+    def test_read_xrm_meta_raises_on_missing_file(self):
+        with self.assertRaises(FileNotFoundError):
+            reader.read_xrm_meta("/nonexistent/path/to/some.xrm")
+
+    def test_read_xrm_meta_closes_the_ole_file(self):
+        """Regression: the wrapper must not leak the OleFileIO handle.
+        Verified by reading the same file N times in a tight loop; if
+        a handle leaked each call, the OS file-descriptor limit would
+        be hit quickly on real systems. This is a smoke test, not a
+        proof, but it at least exercises the try/finally close path."""
+        for _ in range(50):
+            md = reader.read_xrm_meta(self.XRM_FIXTURE)
+            self.assertEqual(md["image_width"], 512)

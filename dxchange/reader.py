@@ -75,6 +75,8 @@ __copyright__ = "Copyright (c) 2015-2016, UChicago Argonne, LLC."
 __version__ = "0.1.0"
 __docformat__ = 'restructuredtext en'
 __all__ = ['read_hdf_meta',
+           'create_standard_meta',
+           'read_xrm_meta',
            'read_edf',
            'read_hdf5',
            'read_netcdf4',
@@ -252,7 +254,7 @@ def read_xrm(fname, slice_range=None):
     fname = _check_read(fname)
     ole = olefile.OleFileIO(fname)
 
-    metadata = read_ole_metadata(ole)
+    metadata = _read_ole_metadata(ole)
 
     if slice_range is None:
         slice_range = (slice(None), slice(None))
@@ -311,7 +313,7 @@ def read_xrm_stack(fname, ind, slc=None):
     number_of_images = len(ind)
     arr, metadata = _init_ole_arr_from_stack(
         list_fname[0], number_of_images, slc)
-    # read_ole_metadata can now legitimately return None for any of these
+    # _read_ole_metadata can now legitimately return None for any of these
     # (e.g. when ImageInfo/Angles is absent). Normalize to an empty list
     # and skip the del-first-entry step in that case so the append loop
     # below produces a clean per-file list.
@@ -471,7 +473,7 @@ def read_txrm(file_name, slice_range=None):
     file_name = _check_read(file_name)
     ole = olefile.OleFileIO(file_name)
 
-    metadata = read_ole_metadata(ole)
+    metadata = _read_ole_metadata(ole)
 
     array_of_images = np.empty(
         _shape_after_slice(
@@ -531,9 +533,38 @@ def read_txm(file_name, slice_range=None):
     return read_txrm(file_name, slice_range)
 
 
-def read_ole_metadata(ole):
+def read_xrm_meta(fname):
     """
-    Read metadata from an xradia OLE file (.xrm, .txrm, .txm).
+    Read metadata from a Zeiss/Xradia file without loading image data.
+
+    Mirrors :func:`read_hdf_meta`: takes a path, opens the underlying
+    OLE compound document, reads the metadata streams, and closes the
+    file. Accepts ``.xrm``, ``.txrm`` and ``.txm`` files (all three
+    share the same OLE container).
+
+    Parameters
+    ----------
+    fname : str or os.PathLike
+        Path to the Zeiss file.
+
+    Returns
+    -------
+    dict
+        See :func:`_read_ole_metadata` for the full dict layout.
+    """
+    fname = _check_read(fname)
+    ole = olefile.OleFileIO(fname)
+    try:
+        return _read_ole_metadata(ole)
+    finally:
+        ole.close()
+
+
+def _read_ole_metadata(ole):
+    """
+    Low-level metadata reader for an open xradia OLE file
+    (.xrm, .txrm, .txm). User code should normally call
+    :func:`read_xrm_meta` instead.
 
     Parameters
     ----------
